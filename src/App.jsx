@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownLeft, ArrowRight, Bell, CalendarDays, CarFront,
-  Check, CheckCircle2, ChevronDown, ChevronRight, Clock3,
+  Check, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Clock3,
   CloudUpload, Fuel, LayoutDashboard, LogOut, Menu,
   Plus, Search, Settings2, ShieldCheck, TrendingUp, Upload, Wallet,
   X,
@@ -125,7 +125,7 @@ function useFleetData(user) {
     return true
   }, [user, reload])
 
-  const submitSubscription = useCallback(async (file) => {
+  const submitSubscription = useCallback(async (file, details) => {
     setError('')
     if (supabase && user) {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '-')
@@ -136,7 +136,12 @@ function useFleetData(user) {
         return false
       }
       const { error: insertError } = await supabase.from('subscription_requests').insert({
-        owner_id: user.id, screenshot_path: path, status: 'pending',
+        owner_id: user.id,
+        screenshot_path: path,
+        status: 'pending',
+        taxi_count: details.taxi_count,
+        amount_fjd: details.amount_fjd,
+        payment_method: details.payment_method,
       })
       if (insertError) {
         setError(insertError.message)
@@ -145,7 +150,10 @@ function useFleetData(user) {
       await reload()
       return true
     }
-    setData((current) => ({ ...current, subscription: { status: 'pending', file_name: file.name } }))
+    setData((current) => ({
+      ...current,
+      subscription: { status: 'pending', file_name: file.name, ...details },
+    }))
     return true
   }, [user, reload])
 
@@ -258,7 +266,7 @@ function App() {
           {activePage === 'remittances' && <Remittances data={data} setModal={setModal} search={search} />}
           {activePage === 'expenses' && <Expenses data={data} setModal={setModal} />}
           {activePage === 'fleet' && <Fleet data={data} setModal={setModal} search={search} />}
-          {activePage === 'subscription' && <Subscription subscription={data.subscription} onSubmit={submitSubscription} flash={flash} />}
+          {activePage === 'subscription' && <Subscription subscription={data.subscription} onSubmit={submitSubscription} flash={flash} taxiCount={data.drivers.length} />}
         </main>
       </div>
 
@@ -426,15 +434,27 @@ function Fleet({ data, setModal, search }) {
   </div>
 }
 
-function Subscription({ subscription, onSubmit, flash }) {
+function Subscription({ subscription, onSubmit, flash, taxiCount: fleetTaxiCount }) {
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [taxiCount, setTaxiCount] = useState(Math.max(1, fleetTaxiCount))
+  const [paymentMethod, setPaymentMethod] = useState('My Cash')
   const inputRef = useRef(null)
+  const amount = taxiCount * 20
+  const expiresAt = subscription?.expires_at ? new Date(subscription.expires_at) : null
+  const daysRemaining = expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86400000) : null
+  const expiryLabel = expiresAt?.toLocaleDateString('en-FJ', {
+    timeZone: FIJI_TIME_ZONE, day: 'numeric', month: 'long', year: 'numeric',
+  })
   const send = async (event) => {
     event.preventDefault()
     if (!file) return
     setBusy(true)
-    const success = await onSubmit(file)
+    const success = await onSubmit(file, {
+      taxi_count: taxiCount,
+      amount_fjd: amount,
+      payment_method: paymentMethod,
+    })
     setBusy(false)
     if (success) {
       setFile(null)
@@ -443,20 +463,21 @@ function Subscription({ subscription, onSubmit, flash }) {
     }
   }
   return <div className="animate-rise-in">
-    <div className="mb-5"><p className="m-0 text-[12px] text-[#89958e]">Activate your TaxiTrack subscription with an M-PAiSA payment.</p></div>
+    <div className="mb-5"><p className="m-0 text-[12px] text-[#89958e]">Sign up, pay for your taxis, and get 31 days of TaxiTrack access after your payment is confirmed.</p></div>
     <div className="grid gap-5 xl:grid-cols-[1fr_1.2fr]">
       <section className="overflow-hidden rounded-2xl bg-[#18372b] p-5 text-white sm:p-7">
         <div className="flex items-center justify-between"><span className="rounded-full bg-white/10 px-3 py-1 text-[9px] font-bold uppercase tracking-[.15em] text-[#c8dfd0]">TaxiTrack Pro</span><ShieldCheck size={20} className="text-[#75c398]" /></div>
         <h2 className="mb-0 mt-8 text-[26px] font-extrabold tracking-[-.05em]">Your fleet, <span className="text-[#77c99a]">under control.</span></h2>
         <p className="mb-0 mt-2 max-w-[360px] text-[11px] leading-relaxed text-[#c3d3c9]">Everything you need to run a smoother taxi business in Fiji.</p>
         <div className="mt-7 space-y-3">{['Unlimited driver & vehicle records', 'Daily cash remittance tracking', 'Fuel and fleet expense history', 'LTA fitness expiry reminders'].map((feature) => <div key={feature} className="flex items-center gap-2 text-[11px] text-[#e2eee6]"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#2a6145] text-[#9be0b4]"><Check size={12} /></span>{feature}</div>)}</div>
-        <div className="mt-8 flex items-end justify-between border-t border-white/10 pt-5"><div><span className="text-[18px] font-extrabold tracking-[-.04em]">Monthly plan</span></div><div className="text-right text-[9px] leading-relaxed text-[#b4c8bb]">Contact TaxiTrack for current pricing<br />Pay with M-PAiSA</div></div>
+        <div className="mt-8 flex items-end justify-between border-t border-white/10 pt-5"><div><span className="text-[25px] font-extrabold tracking-[-.05em]">FJ$20</span><span className="ml-1 text-[10px] text-[#b4c8bb]">/ taxi / 31 days</span></div><div className="text-right text-[9px] leading-relaxed text-[#b4c8bb]">About FJ$0.65 per taxi per day<br />Renew every 31 days</div></div>
       </section>
       <section className="rounded-2xl border border-[#e9ede9] bg-white p-5 sm:p-7">
-        <div className="flex items-center gap-2"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eaf4ee] text-[#176b4b]"><Wallet size={17} /></div><div><h2 className="m-0 text-[14px] font-extrabold">Activate your subscription</h2><p className="m-0 mt-0.5 text-[10px] text-[#929d96]">Upload your M-PAiSA payment confirmation</p></div></div>
-        {subscription?.status === 'pending' && <div className="mt-5 flex items-start gap-2 rounded-xl border border-[#f1dba9] bg-[#fff9e9] p-3 text-[10px] leading-relaxed text-[#8c671c]"><Clock3 size={15} className="mt-0.5 shrink-0" /><span><b>Payment under review.</b> We’ve received {subscription.file_name ? `“${subscription.file_name}”` : 'your screenshot'} and will activate your account shortly.</span></div>}
-        {subscription?.status === 'active' && <div className="mt-5 flex items-start gap-2 rounded-xl border border-[#cce7d4] bg-[#f1faf3] p-3 text-[10px] leading-relaxed text-[#36764d]"><CheckCircle2 size={15} className="mt-0.5 shrink-0" /><span><b>Subscription active.</b> Your fleet is ready to go.</span></div>}
-        <div className="mt-5 rounded-xl bg-[#f7f9f7] p-4"><div className="text-[10px] font-bold text-[#45564a]">1. Send your payment</div><p className="mb-0 mt-1.5 text-[10px] leading-relaxed text-[#7f8b82]">Contact TaxiTrack for the current subscription rate and M-PAiSA merchant details. After paying, save your confirmation screenshot.</p></div>
+        <div className="flex items-center gap-2"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eaf4ee] text-[#176b4b]"><Wallet size={17} /></div><div><h2 className="m-0 text-[14px] font-extrabold">Activate your subscription</h2><p className="m-0 mt-0.5 text-[10px] text-[#929d96]">Choose a payment option, then upload your receipt</p></div></div>
+        {subscription?.status === 'pending' && <div className="mt-5 flex items-start gap-2 rounded-xl border border-[#f1dba9] bg-[#fff9e9] p-3 text-[10px] leading-relaxed text-[#8c671c]"><Clock3 size={15} className="mt-0.5 shrink-0" /><span><b>Payment under review.</b> We’ve received {subscription.file_name ? `“${subscription.file_name}”` : 'your screenshot'} for {subscription.taxi_count || 1} taxi{subscription.taxi_count === 1 ? '' : 's'} ({money(subscription.amount_fjd || 20)}) via {subscription.payment_method || 'your selected method'}. Your 31 days start once payment is confirmed.</span></div>}
+        {subscription?.status === 'active' && <div className="mt-5 flex items-start gap-2 rounded-xl border border-[#cce7d4] bg-[#f1faf3] p-3 text-[10px] leading-relaxed text-[#36764d]"><CheckCircle2 size={15} className="mt-0.5 shrink-0" /><span><b>Subscription active.</b> {expiryLabel ? daysRemaining > 0 ? `Your 31-day access runs until ${expiryLabel} (${daysRemaining} days left).` : `Your 31-day access ended ${expiryLabel}. Payment is due now.` : 'Your fleet is ready to go.'} Payment is due every 31 days.</span></div>}
+        {subscription?.status === 'rejected' && <div className="mt-5 flex items-start gap-2 rounded-xl border border-[#f1cdca] bg-[#fff5f4] p-3 text-[10px] leading-relaxed text-[#9b3b32]"><CircleAlert size={15} className="mt-0.5 shrink-0" /><span><b>Payment needs review.</b> Please check your payment and submit a new screenshot.</span></div>}
+        <div className="mt-5 rounded-xl bg-[#f7f9f7] p-4"><div className="text-[10px] font-bold text-[#45564a]">1. Pay after signing up</div><p className="mb-3 mt-1.5 text-[10px] leading-relaxed text-[#7f8b82]">FJ$20 per taxi gives you exactly 31 days of access. Your next payment is due 31 days after activation.</p><div className="space-y-2"><button type="button" onClick={() => setPaymentMethod('My Cash')} className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left ${paymentMethod === 'My Cash' ? 'border-[#7eb493] bg-[#f5faf6]' : 'border-[#e8ece8] bg-white'}`}><span className="text-[10px] font-bold text-[#344b3b]">My Cash</span><span className="font-mono text-[12px] font-bold tracking-wider text-[#204832]">7228698</span></button><button type="button" onClick={() => setPaymentMethod('M-PAiSA')} className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left ${paymentMethod === 'M-PAiSA' ? 'border-[#7eb493] bg-[#f5faf6]' : 'border-[#e8ece8] bg-white'}`}><span className="text-[10px] font-bold text-[#344b3b]">M-PAiSA</span><span className="font-mono text-[12px] font-bold tracking-wider text-[#204832]">8317210</span></button></div><label className="mt-3 block text-[10px] font-bold text-[#45564a]">Number of taxis<input type="number" min="1" step="1" required value={taxiCount} onChange={(event) => setTaxiCount(Math.max(1, Number(event.target.value) || 1))} className={inputClass} /></label><div className="mt-2 flex items-center justify-between rounded-lg bg-white px-3 py-2"><span className="text-[10px] text-[#718078]">Total for 31 days</span><span className="text-[12px] font-extrabold text-[#176b4b]">{money(amount)}</span></div></div>
         <form onSubmit={send} className="mt-4"><div className="mb-2 text-[10px] font-bold text-[#45564a]">2. Upload your payment screenshot</div><input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(event) => {
           const selected = event.target.files?.[0] || null
           if (selected && (!['image/png', 'image/jpeg', 'image/webp'].includes(selected.type) || selected.size > 5 * 1024 * 1024)) {

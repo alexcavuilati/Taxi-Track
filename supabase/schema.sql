@@ -37,8 +37,38 @@ create table if not exists public.subscription_requests (
   owner_id uuid not null references auth.users(id) on delete cascade,
   screenshot_path text not null,
   status text not null default 'pending' check (status in ('pending', 'active', 'rejected')),
+  taxi_count integer not null default 1 check (taxi_count > 0),
+  amount_fjd numeric(10, 2) not null default 20 check (amount_fjd = taxi_count * 20),
+  payment_method text not null default 'My Cash' check (payment_method in ('My Cash', 'M-PAiSA')),
+  activated_at timestamptz,
+  expires_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.subscription_requests
+  add column if not exists taxi_count integer not null default 1 check (taxi_count > 0),
+  add column if not exists amount_fjd numeric(10, 2) not null default 20 check (amount_fjd = taxi_count * 20),
+  add column if not exists payment_method text not null default 'My Cash' check (payment_method in ('My Cash', 'M-PAiSA')),
+  add column if not exists activated_at timestamptz,
+  add column if not exists expires_at timestamptz;
+
+create or replace function public.set_subscription_activation_period()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.status = 'active' and (tg_op = 'INSERT' or old.status <> 'active') then
+    new.activated_at := now();
+    new.expires_at := new.activated_at + interval '31 days';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists set_subscription_activation_period on public.subscription_requests;
+create trigger set_subscription_activation_period
+  before insert or update on public.subscription_requests
+  for each row execute function public.set_subscription_activation_period();
 
 alter table public.drivers enable row level security;
 alter table public.remittances enable row level security;
